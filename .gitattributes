@@ -12,3 +12,5 @@
 /.gitignore     export-ignore
 /.distignore    export-ignore
 /README.md      export-ignore
+/languages/*.po export-ignore
+/languages/*.mo export-ignore

@@ -112,16 +112,36 @@ final class SS_CF7_Dashboard {
 	 */
 
 	/**
-	 * Filters from the query string.
+	 * Filter parameters of the query string, sanitized.
 	 *
+	 * Read-only list filters (no state change): no nonce, as for the WordPress list tables.
+	 * The CSV export verifies its own nonce before using them.
+	 *
+	 * @return array<string, string>
+	 */
+	private static function query_args(): array {
+		$args = array();
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only filters.
+		foreach ( array( 'form_id', 'status', 'days', 's', 'paged' ) as $key ) {
+			if ( isset( $_GET[ $key ] ) && is_string( $_GET[ $key ] ) ) {
+				$args[ $key ] = sanitize_text_field( wp_unslash( $_GET[ $key ] ) );
+			}
+		}
+		// phpcs:enable
+
+		return $args;
+	}
+
+	/**
+	 * Validated filters.
+	 *
+	 * @param array $source Sanitized query args, see query_args().
 	 * @return array{form_id: int, status: string, days: int, search: string, paged: int}
 	 */
 	private function filters( array $source ): array {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only filters.
 		$days   = isset( $source['days'] ) ? absint( $source['days'] ) : 30;
-		$status = isset( $source['status'] ) ? sanitize_key( wp_unslash( $source['status'] ) ) : '';
-		$search = isset( $source['s'] ) && is_string( $source['s'] ) ? sanitize_text_field( wp_unslash( $source['s'] ) ) : '';
-		// phpcs:enable
+		$status = isset( $source['status'] ) ? sanitize_key( $source['status'] ) : '';
+		$search = isset( $source['s'] ) && is_string( $source['s'] ) ? sanitize_text_field( $source['s'] ) : '';
 
 		return array(
 			'form_id' => isset( $source['form_id'] ) ? absint( $source['form_id'] ) : 0,
@@ -136,7 +156,7 @@ final class SS_CF7_Dashboard {
 	 * Renders the tab.
 	 */
 	public function render(): void {
-		$filters = $this->filters( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$filters = $this->filters( self::query_args() );
 		$options = SS_CF7_Entries::options();
 
 		// KPIs and chart ignore the status filter, so both series stay visible.
@@ -450,7 +470,10 @@ final class SS_CF7_Dashboard {
 	 * Entry ID from the request (after the guard).
 	 */
 	private function posted_entry_id(): int {
-		return isset( $_POST['entry_id'] ) ? absint( $_POST['entry_id'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in guard_ajax().
+		// Also verified in guard_ajax(): checked again here, next to the input it protects.
+		check_ajax_referer( SS_CF7_Admin_Settings::AJAX_NONCE, 'nonce' );
+
+		return isset( $_POST['entry_id'] ) ? absint( $_POST['entry_id'] ) : 0;
 	}
 
 	/**
@@ -573,7 +596,7 @@ final class SS_CF7_Dashboard {
 
 		check_admin_referer( self::EXPORT_ACTION );
 
-		$filters = $this->filters( $_GET );
+		$filters = $this->filters( self::query_args() );
 		$rows    = $this->entries->export_rows( $filters );
 
 		// Union of the field keys, in order of first appearance.

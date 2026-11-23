@@ -20,7 +20,7 @@ Send **Contact Form 7** submissions to **Google Sheets** in real time, with your
 - **CF7 pipes** (`Label|value`): write the value, the label or both.
 - **Safe by default**: formula-injection protection, leading zeros preserved, nonces and capability checks everywhere, clean uninstall.
 - **Fast**: data is sent after the response has been delivered to the visitor (PHP-FPM / LiteSpeed).
-- Translations: English, Italian.
+- Translations: managed on translate.wordpress.org. The Italian translation is kept in `languages/` (not shipped in the zip) for import there.
 
 ## Installation
 

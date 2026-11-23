@@ -3,6 +3,7 @@
 Usage (from the repository root): python bin/build-zip.py
 Files listed in .distignore are left out. The version is read from the plugin header.
 """
+import fnmatch
 import pathlib
 import re
 import zipfile
@@ -22,7 +23,10 @@ for line in (ROOT / ".distignore").read_text(encoding="utf-8").splitlines():
 
 def is_ignored(rel: str) -> bool:
     parts = rel.split("/")
-    return any(rel == entry or parts[0] == entry or parts[-1] == entry for entry in ignored)
+    return any(
+        fnmatch.fnmatch(rel, entry) if "*" in entry else (rel == entry or parts[0] == entry or parts[-1] == entry)
+        for entry in ignored
+    )
 
 
 out_dir = ROOT / "dist"

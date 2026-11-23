@@ -4,7 +4,7 @@ Tags: contact form 7, google sheets, spreadsheet, cf7, leads
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.4.2
+Stable tag: 1.4.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -117,6 +117,11 @@ Google Privacy Policy: https://policies.google.com/privacy
 Site owners are responsible for informing visitors (e.g. in their privacy policy) that form data is stored in Google Sheets and, when the archive is enabled, in the WordPress database. When the lead source tracking is enabled, the campaign parameters of the landing page are kept in the visitor's browser (localStorage) and sent with the form; no data is sent to third parties by this feature.
 
 == Changelog ==
+
+= 1.4.3 =
+* Fixed: with pipes in "label" or "both" mode, the text typed in a "free_text" option was lost.
+* Changed: the plugin reads the public form data through the Contact Form 7 API; every admin input is sanitized when it is read and checked with its nonce in the same function.
+* Changed: translations are provided by translate.wordpress.org (no translation files in the package).
 
 = 1.4.2 =
 * Changed: the dashboard queries pass every value to $wpdb->prepare() as a separate argument (Plugin Check).

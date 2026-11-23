@@ -50,6 +50,10 @@ function wp_strip_all_tags( $s ) { return strip_tags( $s ); }
 function esc_url_raw( $u, $p = null ) { return filter_var( $u, FILTER_VALIDATE_URL ) ? $u : ''; }
 function wp_parse_url( $u, $c = -1 ) { return parse_url( $u, $c ); }
 function wp_unslash( $v ) { return is_string( $v ) ? stripslashes( $v ) : $v; }
+function map_deep( $v, $cb ) { return is_array( $v ) ? array_map( fn( $x ) => map_deep( $x, $cb ), $v ) : $cb( $v ); }
+function sanitize_textarea_field( $s ) { return trim( strip_tags( (string) $s ) ); }
+// Contact Form 7 helper: unslashed value of $_POST, null-safe.
+function wpcf7_superglobal_post( $key, $default = '' ) { return isset( $_POST[ $key ] ) ? map_deep( $_POST[ $key ], 'stripslashes' ) : $default; }
 function esc_html( $s ) { return htmlspecialchars( (string) $s, ENT_QUOTES ); }
 function wp_json_encode( $d, $f = 0 ) { return json_encode( $d, $f ); }
 function wp_salt( $s ) { return 'test-salt-' . $s; }
@@ -648,13 +652,20 @@ function pipe_tag( $basetype, $name, $pairs, $options = array() ) {
 		public function has_option( $o ) { return in_array( $o, $this->options, true ); }
 	};
 }
-$pform = new WPCF7_ContactForm( 9, array( tag( 'text', 'Nome' ), pipe_tag( 'select', 'ufficio', array( array( 'Ufficio Roma', 'info@x.it' ), array( 'Ufficio Milano', 'info@x.it' ) ) ), pipe_tag( 'checkbox', 'servizi', array( array( 'Muffa', 'm' ), array( 'Umidità', 'u' ), array( 'Altro', 'altro' ) ), array( 'free_text' ) ), pipe_tag( 'radio', 'fonte', array() ) ) );
+$t_ufficio = pipe_tag( 'select', 'ufficio', array( array( 'Ufficio Roma', 'info@x.it' ), array( 'Ufficio Milano', 'info@x.it' ) ) );
+$t_servizi = pipe_tag( 'checkbox', 'servizi', array( array( 'Muffa', 'm' ), array( 'Umidità', 'u' ), array( 'Altro', 'altro' ) ), array( 'free_text' ) );
+$t_fonte   = pipe_tag( 'radio', 'fonte', array() );
+$pform     = new WPCF7_ContactForm( 9, array( tag( 'text', 'Nome' ), $t_ufficio, $t_servizi, $t_fonte ) );
 $GLOBALS['forms'][9] = $pform;
 WPCF7_Submission::$instance = new WPCF7_Submission( array( 'Nome' => 'Anna', 'ufficio' => 'info@x.it', 'servizi' => array( 'm', 'altro Bagno' ), 'fonte' => 'Google' ), array( 'timestamp' => 1773239405 ) );
-$_POST['ufficio']           = 'Ufficio Milano';
-$_POST['servizi']           = array( 'Muffa', 'Altro' );
-$_POST['servizi_free_text'] = 'Bagno';
-$_POST['fonte']             = 'Google';
+// What Contact Form 7 passes to the "wpcf7_posted_data_{type}" filters: pipes first (priority 5 sees them),
+// then the free text added by CF7 at priority 10 (priority 20 sees it).
+$cf7_filters = function ( $tag, $sent, $piped, $final ) use ( $handler ) {
+	check( 'capture returns the value unchanged', $piped === $handler->capture_sent_value( $piped, $sent, $tag ) && $final === $handler->capture_final_value( $final, $sent, $tag ) );
+};
+$cf7_filters( $t_ufficio, 'Ufficio Milano', 'info@x.it', 'info@x.it' );
+$cf7_filters( $t_servizi, array( 'Muffa', 'Altro' ), array( 'm', 'altro' ), array( 'm', 'altro Bagno' ) );
+$cf7_filters( $t_fonte, 'Google', 'Google', 'Google' );
 $psend = function ( $mode ) use ( $handler, $pform ) {
 	$GLOBALS['meta'][9]['_ss_cf7_settings'] = SS_CF7_Handler::sanitize_form_settings( array( 'enabled' => 1, 'spreadsheet_id' => '1AbCdEfGhIjKlMnOpQrStUvWxYz012345', 'pipes' => $mode ) );
 	$GLOBALS['http_log'] = array();
@@ -667,10 +678,11 @@ $psend = function ( $mode ) use ( $handler, $pform ) {
 check( 'pipes: value (default, unchanged)', array( 'Anna', 'info@x.it', 'm, altro Bagno', 'Google' ) === $psend( 'value' ) );
 check( 'pipes: label (shared value resolved, free text kept)', array( 'Anna', 'Ufficio Milano', 'Muffa, Altro Bagno', 'Google' ) === $psend( 'label' ) );
 check( 'pipes: both', array( 'Anna', 'Ufficio Milano | info@x.it', 'Muffa | m, Altro | altro Bagno', 'Google' ) === $psend( 'both' ) );
-$_POST['ufficio'] = '<b>Hack</b>';
+$cf7_filters( $t_ufficio, '<b>Hack</b>', '<b>Hack</b>', '<b>Hack</b>' );
 check( 'pipes: unknown label sanitized', 'Hack' === $psend( 'label' )[1] );
+$cf7_filters( $t_servizi, array( 'Muffa' ), array( 'm' ), array( 'm' ) );
+check( 'pipes: free text only when CF7 added it', 'Muffa' === $psend( 'label' )[2] );
 check( 'pipes setting sanitized', 'value' === SS_CF7_Handler::sanitize_form_settings( array( 'pipes' => 'evil' ) )['pipes'] && 'value' === SS_CF7_Handler::get_form_settings( 12345 )['pipes'] );
-unset( $_POST['ufficio'], $_POST['servizi'], $_POST['servizi_free_text'], $_POST['fonte'] );
 
 echo "\n[menu parent]\n";
 $GLOBALS['menu'] = array( array( 'Dashboard', 'read', 'index.php' ), array( 'Contact', 'wpcf7_read_contact_forms', 'wpcf7-dashboard' ) );

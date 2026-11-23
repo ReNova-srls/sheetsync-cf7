@@ -211,10 +211,30 @@ final class SS_CF7_Attribution {
 			return self::$current;
 		}
 
-		$raw  = isset( $_POST[ self::FIELD ] ) && is_string( $_POST[ self::FIELD ] ) ? wp_unslash( $_POST[ self::FIELD ] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- public form submission (CF7 validates it); every value is sanitized in parse().
-		$data = '' !== $raw && strlen( $raw ) < 10000 ? json_decode( $raw, true ) : null;
+		self::$current = array_fill_keys( self::KEYS, '' );
 
-		self::$current = self::options()['enabled'] && is_array( $data ) ? self::parse( $data ) : array_fill_keys( self::KEYS, '' );
+		if ( ! self::options()['enabled'] || ! function_exists( 'wpcf7_superglobal_post' ) ) {
+			return self::$current;
+		}
+
+		// Public Contact Form 7 submission (CF7 uses no nonce for visitors): the hidden
+		// field is read through the CF7 API, which unslashes and cleans it.
+		$raw = wpcf7_superglobal_post( self::FIELD );
+		if ( ! is_string( $raw ) || '' === $raw || strlen( $raw ) > 10000 ) {
+			return self::$current;
+		}
+
+		$data = json_decode( $raw, true );
+		if ( is_array( $data ) ) {
+			// Sanitized right after decoding, then validated key by key in parse().
+			self::$current = self::parse(
+				array(
+					'p'       => isset( $data['p'] ) && is_array( $data['p'] ) ? map_deep( $data['p'], 'sanitize_text_field' ) : array(),
+					'landing' => isset( $data['landing'] ) && is_string( $data['landing'] ) ? esc_url_raw( $data['landing'] ) : '',
+					'ref'     => isset( $data['ref'] ) && is_string( $data['ref'] ) ? esc_url_raw( $data['ref'] ) : '',
+				)
+			);
+		}
 
 		return self::$current;
 	}

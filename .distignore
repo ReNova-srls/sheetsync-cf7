@@ -6,6 +6,8 @@
 /tests
 /.wordpress-org
 /dist
+/languages/*.po
+/languages/*.mo
 .gitattributes
 .gitignore
 .distignore

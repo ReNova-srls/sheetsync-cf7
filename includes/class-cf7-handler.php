@@ -71,6 +71,16 @@ final class SS_CF7_Handler {
 	/** How fields with CF7 pipes ("Label|value") are written: value (CF7 default), label or both. */
 	public const PIPE_MODES = array( 'value', 'label', 'both' );
 
+	/** CF7 tag types with selectable values, the only ones that can have pipes. */
+	private const PIPE_TAG_TYPES = array( 'select', 'select*', 'checkbox', 'checkbox*', 'radio' );
+
+	/**
+	 * Fields with selectable values of the current submission: name => {sent, piped, final}.
+	 *
+	 * @var array<string, array>
+	 */
+	private static $pipe_values = array();
+
 	/** Value key listing the keys whose value must reach Sheets as typed (formatted dates). */
 	private const RAW_KEYS = '#raw';
 
@@ -113,6 +123,12 @@ final class SS_CF7_Handler {
 		$this->entries = $entries;
 
 		add_action( 'wpcf7_mail_sent', array( $this, 'on_mail_sent' ) );
+
+		// Values of the fields with pipes, as Contact Form 7 reads them (see apply_pipe_mode()).
+		foreach ( self::PIPE_TAG_TYPES as $type ) {
+			add_filter( "wpcf7_posted_data_{$type}", array( $this, 'capture_sent_value' ), 5, 3 );
+			add_filter( "wpcf7_posted_data_{$type}", array( $this, 'capture_final_value' ), 20, 3 );
+		}
 		add_action( SS_CF7_CRON_RETRY, array( $this, 'run_auto_retry' ) );
 	}
 
@@ -966,13 +982,53 @@ final class SS_CF7_Handler {
 	}
 
 	/**
+	 * Filter "wpcf7_posted_data_{type}", early: keeps what the visitor selected
+	 * (the labels, before the pipes) and the value after the pipes.
+	 *
+	 * Contact Form 7 passes both values to this filter; nothing is read from the request here.
+	 *
+	 * @param mixed  $value      Value after the pipes.
+	 * @param mixed  $value_orig Value as selected (sanitized by Contact Form 7).
+	 * @param object $tag        CF7 form tag.
+	 * @return mixed Unchanged value.
+	 */
+	public function capture_sent_value( $value, $value_orig, $tag ) {
+		if ( is_object( $tag ) && isset( $tag->name ) ) {
+			self::$pipe_values[ (string) $tag->name ] = array(
+				'sent'  => $value_orig,
+				'piped' => $value,
+				'final' => $value,
+			);
+		}
+
+		return $value;
+	}
+
+	/**
+	 * Filter "wpcf7_posted_data_{type}", late: keeps the final value
+	 * (with the "free_text" added by Contact Form 7).
+	 *
+	 * @param mixed  $value      Final value.
+	 * @param mixed  $value_orig Value as selected.
+	 * @param object $tag        CF7 form tag.
+	 * @return mixed Unchanged value.
+	 */
+	public function capture_final_value( $value, $value_orig, $tag ) {
+		if ( is_object( $tag ) && isset( $tag->name, self::$pipe_values[ (string) $tag->name ] ) ) {
+			self::$pipe_values[ (string) $tag->name ]['final'] = $value;
+		}
+
+		return $value;
+	}
+
+	/**
 	 * Value of a field with pipes written as label or "Label | Value".
 	 *
-	 * The label is read from the raw request (what the browser sent: CF7 renders the
-	 * part before "|" as the option value) and accepted only when it is one of the
-	 * labels of the tag; anything else (e.g. the "free_text" option) is kept as sent.
-	 * Reading the label instead of looking it up from the value avoids ambiguity when
-	 * several labels share the same value.
+	 * The labels are the values selected by the visitor, as passed by Contact Form 7
+	 * to the "wpcf7_posted_data_{type}" filter (CF7 renders the part before "|" as the
+	 * option value), and are accepted only when they are labels of the tag; anything
+	 * else is sanitized. Using the selected label instead of looking it up from the
+	 * value avoids ambiguity when several labels share the same value.
 	 *
 	 * @param object $tag  CF7 form tag.
 	 * @param string $mode "label" or "both".
@@ -985,9 +1041,8 @@ final class SS_CF7_Handler {
 			return null;
 		}
 
-		$name = (string) $tag->name;
-		$sent = $_POST[ $name ] ?? null; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput -- public CF7 submission; every item is matched against the tag labels or sanitized below.
-		if ( null === $sent ) {
+		$captured = self::$pipe_values[ (string) $tag->name ] ?? null;
+		if ( null === $captured ) {
 			return null;
 		}
 
@@ -999,14 +1054,21 @@ final class SS_CF7_Handler {
 			}
 		}
 
+		// "free_text" option: Contact Form 7 appends the text typed by the visitor to the last value.
 		$free_text = '';
-		if ( method_exists( $tag, 'has_option' ) && $tag->has_option( 'free_text' ) && isset( $_POST[ $name . '_free_text' ] ) && is_string( $_POST[ $name . '_free_text' ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
-			$free_text = sanitize_text_field( wp_unslash( $_POST[ $name . '_free_text' ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$piped     = array_values( (array) $captured['piped'] );
+		$final     = array_values( (array) $captured['final'] );
+		if ( method_exists( $tag, 'has_option' ) && $tag->has_option( 'free_text' ) && $piped && count( $piped ) === count( $final ) ) {
+			$before_text = (string) end( $piped );
+			$with_text   = (string) end( $final );
+			if ( '' !== $before_text && str_starts_with( $with_text, $before_text ) ) {
+				$free_text = sanitize_text_field( substr( $with_text, strlen( $before_text ) ) );
+			}
 		}
 		$last_label = array_key_last( $pairs );
 
 		$items = array();
-		foreach ( (array) wp_unslash( $sent ) as $item ) {
+		foreach ( (array) $captured['sent'] as $item ) {
 			if ( ! is_scalar( $item ) ) {
 				continue;
 			}

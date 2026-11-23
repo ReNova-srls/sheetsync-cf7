@@ -867,8 +867,8 @@ final class SS_CF7_Admin_Settings {
 		$this->require_capability();
 		check_admin_referer( self::SAVE_ACTION );
 
-		// Validated field by field (and the key by OpenSSL) in parse_credentials().
-		$raw = isset( $_POST['ss_cf7_json'] ) && is_string( $_POST['ss_cf7_json'] ) ? wp_unslash( $_POST['ss_cf7_json'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		// Multi-line JSON: sanitized as textarea, then validated field by field (and the key by OpenSSL) in parse_credentials().
+		$raw = isset( $_POST['ss_cf7_json'] ) && is_string( $_POST['ss_cf7_json'] ) ? sanitize_textarea_field( wp_unslash( $_POST['ss_cf7_json'] ) ) : '';
 
 		$credentials = SS_CF7_Google_Auth::parse_credentials( $raw );
 		unset( $raw );
@@ -926,7 +926,8 @@ final class SS_CF7_Admin_Settings {
 		$this->require_capability();
 		check_admin_referer( self::OPTIONS_ACTION );
 
-		$raw = isset( $_POST['ss_cf7_options'] ) && is_array( $_POST['ss_cf7_options'] ) ? wp_unslash( $_POST['ss_cf7_options'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized in sanitize_options().
+		// Sanitized here, validated in sanitize_options().
+		$raw = isset( $_POST['ss_cf7_options'] ) && is_array( $_POST['ss_cf7_options'] ) ? map_deep( wp_unslash( $_POST['ss_cf7_options'] ), 'sanitize_text_field' ) : array();
 
 		SS_CF7_Entries::save_options( $raw );
 		SS_CF7_Entries::schedule_events();
@@ -959,7 +960,8 @@ final class SS_CF7_Admin_Settings {
 		$this->require_capability();
 		check_admin_referer( self::FORMAT_ACTION );
 
-		$raw = isset( $_POST['ss_cf7_format'] ) && is_array( $_POST['ss_cf7_format'] ) ? wp_unslash( $_POST['ss_cf7_format'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized in sanitize_format_options().
+		// Sanitized here, validated in sanitize_format_options().
+		$raw = isset( $_POST['ss_cf7_format'] ) && is_array( $_POST['ss_cf7_format'] ) ? map_deep( wp_unslash( $_POST['ss_cf7_format'] ), 'sanitize_text_field' ) : array();
 
 		update_option( SS_CF7_Handler::FORMAT_OPTION, SS_CF7_Handler::sanitize_format_options( $raw ) );
 
@@ -973,7 +975,8 @@ final class SS_CF7_Admin_Settings {
 		$this->require_capability();
 		check_admin_referer( self::TRACKING_ACTION );
 
-		$raw = isset( $_POST['ss_cf7_tracking'] ) && is_array( $_POST['ss_cf7_tracking'] ) ? wp_unslash( $_POST['ss_cf7_tracking'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized in sanitize_options().
+		// Sanitized here, validated in sanitize_options().
+		$raw = isset( $_POST['ss_cf7_tracking'] ) && is_array( $_POST['ss_cf7_tracking'] ) ? map_deep( wp_unslash( $_POST['ss_cf7_tracking'] ), 'sanitize_text_field' ) : array();
 
 		update_option( SS_CF7_Attribution::OPTION, SS_CF7_Attribution::sanitize_options( $raw ) );
 
@@ -1089,18 +1092,24 @@ final class SS_CF7_Admin_Settings {
 	 * @return array{0: WPCF7_ContactForm|null, 1: array} Form and sanitized settings.
 	 */
 	private function posted_panel_settings(): array {
-		// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- verified in guard_ajax(), sanitized in sanitize_form_settings().
+		// Also verified in guard_ajax(): checked again here, next to the input it protects.
+		check_ajax_referer( self::AJAX_NONCE, 'nonce' );
+
 		$form_id = isset( $_POST['form_id'] ) ? absint( $_POST['form_id'] ) : 0;
-		$mapping = isset( $_POST['mapping'] ) && is_string( $_POST['mapping'] ) ? json_decode( wp_unslash( $_POST['mapping'] ), true ) : array();
-		$raw     = array(
+
+		// Mapping rows built by admin.js, sent as JSON: sanitized right after decoding.
+		$mapping = isset( $_POST['mapping'] ) && is_string( $_POST['mapping'] ) ? json_decode( sanitize_textarea_field( wp_unslash( $_POST['mapping'] ) ), true ) : array();
+		$mapping = is_array( $mapping ) ? map_deep( $mapping, 'sanitize_text_field' ) : array();
+
+		// Sanitized here, validated in sanitize_form_settings().
+		$raw = array(
 			'enabled'        => true,
-			'spreadsheet_id' => isset( $_POST['spreadsheet_id'] ) && is_string( $_POST['spreadsheet_id'] ) ? wp_unslash( $_POST['spreadsheet_id'] ) : '',
-			'sheet_name'     => isset( $_POST['sheet_name'] ) && is_string( $_POST['sheet_name'] ) ? wp_unslash( $_POST['sheet_name'] ) : '',
-			'meta'           => isset( $_POST['meta'] ) && is_array( $_POST['meta'] ) ? wp_unslash( $_POST['meta'] ) : array(),
-			'exclude'        => isset( $_POST['exclude'] ) && is_array( $_POST['exclude'] ) ? wp_unslash( $_POST['exclude'] ) : array(), // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_exclude -- settings key, not a query argument.
-			'mapping'        => is_array( $mapping ) ? $mapping : array(),
+			'spreadsheet_id' => isset( $_POST['spreadsheet_id'] ) && is_string( $_POST['spreadsheet_id'] ) ? sanitize_text_field( wp_unslash( $_POST['spreadsheet_id'] ) ) : '',
+			'sheet_name'     => isset( $_POST['sheet_name'] ) && is_string( $_POST['sheet_name'] ) ? sanitize_text_field( wp_unslash( $_POST['sheet_name'] ) ) : '',
+			'meta'           => isset( $_POST['meta'] ) && is_array( $_POST['meta'] ) ? map_deep( wp_unslash( $_POST['meta'] ), 'sanitize_key' ) : array(),
+			'exclude'        => isset( $_POST['exclude'] ) && is_array( $_POST['exclude'] ) ? map_deep( wp_unslash( $_POST['exclude'] ), 'sanitize_text_field' ) : array(), // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_exclude -- settings key, not a query argument.
+			'mapping'        => $mapping,
 		);
-		// phpcs:enable
 
 		$form = $form_id > 0 ? wpcf7_contact_form( $form_id ) : null;
 
@@ -1575,8 +1584,7 @@ final class SS_CF7_Admin_Settings {
 			return;
 		}
 
-		$nonce = isset( $_POST[ self::FORM_NONCE ] ) ? sanitize_text_field( wp_unslash( $_POST[ self::FORM_NONCE ] ) ) : '';
-		if ( '' === $nonce || ! wp_verify_nonce( $nonce, self::FORM_NONCE ) ) {
+		if ( ! isset( $_POST[ self::FORM_NONCE ] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST[ self::FORM_NONCE ] ) ), self::FORM_NONCE ) ) {
 			return;
 		}
 
@@ -1589,8 +1597,8 @@ final class SS_CF7_Admin_Settings {
 			return;
 		}
 
-		// Sanitized key by key in SS_CF7_Handler::sanitize_form_settings().
-		$raw = isset( $_POST['ss_cf7'] ) && is_array( $_POST['ss_cf7'] ) ? wp_unslash( $_POST['ss_cf7'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		// Sanitized here, validated key by key in SS_CF7_Handler::sanitize_form_settings().
+		$raw = isset( $_POST['ss_cf7'] ) && is_array( $_POST['ss_cf7'] ) ? map_deep( wp_unslash( $_POST['ss_cf7'] ), 'sanitize_text_field' ) : array();
 
 		// The mapping table is built by admin.js: if it never loaded, keep the saved mapping.
 		if ( empty( $raw['mapping_ready'] ) ) {
