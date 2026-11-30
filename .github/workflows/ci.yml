@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.0', '8.1', '8.2', '8.3', '8.4']
+        php: ['8.0', '8.1', '8.2', '8.3', '8.4', '8.5']
     steps:
       - uses: actions/checkout@v4
 
@@ -30,3 +30,15 @@ jobs:
 
       - name: Tests
         run: php tests/run.php .
+
+      - name: Activation tests (notices as errors, no output)
+        run: php tests/activation.php .
+
+  package:
+    name: Plugin zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the zip (fails if translation files would be shipped)
+        run: python3 bin/build-zip.py

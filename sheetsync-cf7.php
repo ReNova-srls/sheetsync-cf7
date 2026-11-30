@@ -3,7 +3,7 @@
  * Plugin Name:       SheetSync for CF7
  * Plugin URI:        https://github.com/ReNova-srls/sheetsync-cf7
  * Description:       Sends Contact Form 7 submissions to Google Sheets in real time using your own Google Service Account (Bring Your Own Key). Lightweight, no external libraries.
- * Version:           1.4.3
+ * Version:           1.4.4
  * Requires at least: 6.2
  * Requires PHP:      8.0
  * Requires Plugins:  contact-form-7
@@ -26,7 +26,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SS_CF7_VERSION', '1.4.3' );
+define( 'SS_CF7_VERSION', '1.4.4' );
 define( 'SS_CF7_FILE', __FILE__ );
 define( 'SS_CF7_PATH', plugin_dir_path( __FILE__ ) );
 define( 'SS_CF7_URL', plugin_dir_url( __FILE__ ) );
@@ -197,6 +197,10 @@ function ss_cf7_bootstrap() {
 	// Creates/updates the entries table when needed (cheap autoloaded option check).
 	SS_CF7_Entries::maybe_install();
 
+	if ( is_admin() && ! SS_CF7_Entries::available() && false !== get_option( SS_CF7_Entries::OPTION_INSTALL_ERROR ) ) {
+		add_action( 'admin_notices', 'ss_cf7_install_error_notice' );
+	}
+
 	// Re-creates the cron events if something removed them (admin requests only).
 	if ( is_admin() ) {
 		SS_CF7_Entries::schedule_events();
@@ -217,6 +221,26 @@ function ss_cf7_render_error_notice( $messages ) {
 		echo '<p>' . esc_html( $message ) . '</p>';
 	}
 	echo '</div>';
+}
+
+/**
+ * Admin notice shown when the entries table could not be created.
+ */
+function ss_cf7_install_error_notice() {
+	if ( ! current_user_can( 'activate_plugins' ) ) {
+		return;
+	}
+
+	ss_cf7_render_error_notice(
+		array(
+			__( 'SheetSync for CF7 could not create its database table. Submissions are still sent to Google Sheets, but the local archive, the automatic retries and the dashboard are not available. Make sure the database user can create and alter tables: the plugin tries again every hour.', 'sheetsync-cf7' ),
+			sprintf(
+				/* translators: %s: database error message. */
+				__( 'Database error: %s', 'sheetsync-cf7' ),
+				(string) get_option( SS_CF7_Entries::OPTION_INSTALL_ERROR )
+			),
+		)
+	);
 }
 
 /**

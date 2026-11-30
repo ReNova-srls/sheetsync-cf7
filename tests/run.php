@@ -61,6 +61,7 @@ function get_bloginfo( $k ) { return '6.9'; }
 function get_option( $k, $d = false ) { return $GLOBALS['opts'][ $k ] ?? $d; }
 function add_option( $k, $v, $x = '', $a = null ) { if ( isset( $GLOBALS['opts'][ $k ] ) ) { return false; } $GLOBALS['opts'][ $k ] = $v; return true; }
 function delete_option( $k ) { unset( $GLOBALS['opts'][ $k ] ); return true; }
+if ( ! function_exists( "update_option" ) ) { function update_option( $k, $v, $a = null ) { $GLOBALS["opts"][ $k ] = $v; return true; } }
 function get_transient( $k ) { return $GLOBALS['transients'][ $k ] ?? false; }
 function set_transient( $k, $v, $t ) { $GLOBALS['transients'][ $k ] = $v; return true; }
 function delete_transient( $k ) { unset( $GLOBALS['transients'][ $k ] ); return true; }
@@ -120,10 +121,38 @@ define( 'DAY_IN_SECONDS', 86400 );
 define( 'SS_CF7_TABLE', 'ss_cf7_entries' );
 define( 'SS_CF7_OPTION_OPTIONS', 'ss_cf7_options' );
 define( 'SS_CF7_CRON_CLEANUP', 'ss_cf7_daily_cleanup' );
+define( 'SS_CF7_DB_VERSION', '2' );
+define( 'SS_CF7_OPTION_DB_VERSION', 'ss_cf7_db_version' );
+$GLOBALS['opts']['ss_cf7_db_version'] = SS_CF7_DB_VERSION; // Table installed, see [install] below for the other cases.
+$GLOBALS['cron'] = array();
+function wp_next_scheduled( $hook ) { return $GLOBALS['cron'][ $hook ] ?? false; }
+function wp_schedule_event( $ts, $rec, $hook ) { $GLOBALS['cron'][ $hook ] = $ts; return true; }
+// dbDelta(): the fake database "creates" the table unless told to fail.
+$GLOBALS['dbdelta_calls'] = 0;
+function dbDelta( $sql ) {
+	$GLOBALS['dbdelta_calls']++;
+	$db = $GLOBALS['wpdb'];
+	if ( $db->deny_create ) {
+		$db->last_error = 'CREATE command denied to user';
+		return array();
+	}
+	$db->table_exists = true;
+	$db->has_column   = ! $db->old_schema;
+	return array();
+}
 function current_time( $t, $gmt = false ) { return gmdate( 'Y-m-d H:i:s' ); }
 function absint( $v ) { return abs( (int) $v ); }
 class Fake_WPDB {
 	public $prefix = 'wp_';
+	public $last_error = '';
+	public $table_exists = true;
+	public $has_column = true;
+	public $deny_create = false;
+	public $old_schema = false;
+	public $suppressed = false;
+	public $queries = 0;
+	public function get_charset_collate() { return 'DEFAULT CHARSET=utf8mb4'; }
+	public function suppress_errors( $s = true ) { $old = $this->suppressed; $this->suppressed = $s; return $old; }
 	public $insert_id = 0;
 	public $rows = array();
 	private $prepared = array();
@@ -184,6 +213,13 @@ class Fake_WPDB {
 	}
 	public function get_var( $token ) {
 		[ $q, $a ] = $this->resolve( $token );
+		if ( str_starts_with( $q, 'SHOW TABLES' ) ) {
+			return $this->table_exists ? 'wp_ss_cf7_entries' : null;
+		}
+		if ( str_starts_with( $q, 'SHOW COLUMNS' ) ) {
+			return $this->table_exists && $this->has_column ? 'last_attempt_at' : null;
+		}
+		$this->queries++;
 		return count( array_filter( $this->rows, fn( $r ) => $r['status'] === $a[0] ) );
 	}
 	public function get_row( $token, $output ) {
@@ -704,6 +740,49 @@ check( 'filters: days -> GMT boundary', (bool) preg_match( '/^\d{4}-\d\d-\d\d \d
 check( 'filters: unknown status ignored', '' === $fp->invoke( $entries, array( 'status' => "x' OR 1=1" ) )[2] );
 $did = $entries->insert( 99, array(), array( 'a' => 'b' ) );
 check( 'delete by id', 1 === $entries->delete( array( $did, 0, 999999 ) ) && null === $entries->get( $did ) );
+
+echo "\n[install]\n";
+$db = $GLOBALS['wpdb'];
+$reset_install = function ( $deny, $old_schema = false ) use ( $db ) {
+	unset( $GLOBALS['opts']['ss_cf7_db_version'], $GLOBALS['opts']['ss_cf7_install_error'], $GLOBALS['transients']['ss_cf7_install_retry'] );
+	$GLOBALS['cron']          = array();
+	$GLOBALS['dbdelta_calls'] = 0;
+	$db->table_exists         = false;
+	$db->has_column           = false;
+	$db->deny_create          = $deny;
+	$db->old_schema           = $old_schema;
+	$db->last_error           = '';
+};
+
+$reset_install( false );
+check( 'table created: install() succeeds', true === SS_CF7_Entries::install() );
+check( 'version saved only after the check', SS_CF7_DB_VERSION === get_option( 'ss_cf7_db_version' ) && SS_CF7_Entries::available() );
+check( 'cron events scheduled', isset( $GLOBALS['cron']['ss_cf7_daily_cleanup'], $GLOBALS['cron']['ss_cf7_retry_failed'] ) );
+check( 'errors suppressed then restored', false === $db->suppressed );
+
+$reset_install( true );
+check( 'CREATE denied: install() fails', false === SS_CF7_Entries::install() );
+check( 'version NOT saved on failure', false === get_option( 'ss_cf7_db_version' ) && ! SS_CF7_Entries::available() );
+check( 'database error kept for the notice', 'CREATE command denied to user' === get_option( 'ss_cf7_install_error' ) );
+check( 'no cron events without the table', array() === $GLOBALS['cron'] );
+SS_CF7_Entries::maybe_install();
+check( 'no retry on every page load (1 hour lock)', 1 === $GLOBALS['dbdelta_calls'] );
+$q0 = $db->queries;
+check( 'archive disabled without the table', 0 === $entries->insert( 1, array(), array( 'a' => 'b' ) ) && 0 === $entries->count_failed() && null === $entries->get( 1 ) && array() === $entries->retry_candidates( 5 ) && 0 === $entries->query( array() )['total'] && $q0 === $db->queries );
+
+$db->deny_create = false;
+unset( $GLOBALS['transients']['ss_cf7_install_retry'] );
+SS_CF7_Entries::maybe_install();
+check( 'retried after the lock: table ready, error cleared', 2 === $GLOBALS['dbdelta_calls'] && SS_CF7_Entries::available() && false === get_option( 'ss_cf7_install_error' ) );
+SS_CF7_Entries::maybe_install();
+check( 'nothing to do once installed', 2 === $GLOBALS['dbdelta_calls'] );
+
+$reset_install( false, true );
+$GLOBALS['opts']['ss_cf7_db_version'] = '1';
+check( 'upgrade from v1 without the new column: not ready', false === SS_CF7_Entries::install() && '1' === get_option( 'ss_cf7_db_version' ) && 'unknown' === get_option( 'ss_cf7_install_error' ) );
+
+$reset_install( false );
+SS_CF7_Entries::install();
 
 echo "\n$pass passed, $fail failed\n";
 exit( $fail ? 1 : 0 );

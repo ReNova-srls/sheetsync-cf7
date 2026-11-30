@@ -13,6 +13,15 @@ defined( 'ABSPATH' ) || exit;
  */
 final class SS_CF7_Entries {
 
+	/** Option keeping the last database error of the table creation (admin notice). */
+	public const OPTION_INSTALL_ERROR = 'ss_cf7_install_error';
+
+	/** Transient that delays the next installation attempt after a failure. */
+	public const INSTALL_RETRY_LOCK = 'ss_cf7_install_retry';
+
+	/** Seconds between two installation attempts after a failure. */
+	private const INSTALL_RETRY_DELAY = HOUR_IN_SECONDS;
+
 	public const STATUS_PENDING = 'pending';
 	public const STATUS_SENT    = 'sent';
 	public const STATUS_FAILED  = 'failed';
@@ -59,24 +68,51 @@ final class SS_CF7_Entries {
 	}
 
 	/**
-	 * Installs the table when missing or outdated (e.g. on other sites of a network).
+	 * Whether the entries table exists with the current schema.
+	 *
+	 * Based on the schema version saved by install() only after checking the table,
+	 * so it costs one autoloaded option read.
 	 */
-	public static function maybe_install(): void {
-		if ( SS_CF7_DB_VERSION !== get_option( SS_CF7_OPTION_DB_VERSION ) ) {
-			self::install();
-		}
+	public static function available(): bool {
+		return SS_CF7_DB_VERSION === get_option( SS_CF7_OPTION_DB_VERSION );
 	}
 
 	/**
-	 * Creates/updates the table with dbDelta and schedules the cron events.
+	 * Installs the table when missing or outdated (e.g. on other sites of a network).
+	 *
+	 * After a failed attempt the next one waits INSTALL_RETRY_DELAY, so a database
+	 * that refuses CREATE/ALTER is not hit on every page load.
 	 */
-	public static function install(): void {
+	public static function maybe_install(): void {
+		if ( self::available() || false !== get_transient( self::INSTALL_RETRY_LOCK ) ) {
+			return;
+		}
+
+		self::install();
+	}
+
+	/**
+	 * Creates/updates the table with dbDelta, checks the result and schedules the cron events.
+	 *
+	 * The schema version is saved only when the table really exists with its newest
+	 * column; otherwise the database error is kept for the admin notice and the
+	 * installation is retried later by maybe_install().
+	 *
+	 * @return bool Whether the table is ready.
+	 */
+	public static function install(): bool {
 		global $wpdb;
 
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		if ( ! function_exists( 'dbDelta' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		}
 
 		$table   = self::table();
 		$charset = $wpdb->get_charset_collate();
+
+		// No database error printed during activation: it is reported by the admin notice instead.
+		$suppressed       = $wpdb->suppress_errors();
+		$wpdb->last_error = '';
 
 		dbDelta(
 			"CREATE TABLE {$table} (
@@ -99,9 +135,43 @@ final class SS_CF7_Entries {
 			) {$charset};"
 		);
 
+		$error = (string) $wpdb->last_error;
+		$ready = self::table_ready();
+
+		$wpdb->suppress_errors( $suppressed );
+
+		if ( ! $ready ) {
+			update_option( self::OPTION_INSTALL_ERROR, '' !== $error ? mb_substr( $error, 0, 500 ) : 'unknown', false );
+			set_transient( self::INSTALL_RETRY_LOCK, 1, self::INSTALL_RETRY_DELAY );
+			return false;
+		}
+
 		update_option( SS_CF7_OPTION_DB_VERSION, SS_CF7_DB_VERSION );
+		delete_option( self::OPTION_INSTALL_ERROR );
+		delete_transient( self::INSTALL_RETRY_LOCK );
 
 		self::schedule_events();
+
+		return true;
+	}
+
+	/**
+	 * Checks in the database that the entries table exists and has the newest column.
+	 */
+	public static function table_ready(): bool {
+		global $wpdb;
+
+		$table = self::table();
+
+		$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		if ( $found !== $table ) {
+			return false;
+		}
+
+		// "last_attempt_at" was added in schema version 2: it also proves that the upgrade from version 1 ran.
+		$column = $wpdb->get_var( $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, 'last_attempt_at' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+
+		return 'last_attempt_at' === $column;
 	}
 
 	/**
@@ -207,7 +277,7 @@ final class SS_CF7_Entries {
 	public function insert( int $form_id, array $settings, array $values ): int {
 		global $wpdb;
 
-		if ( ! $this->is_enabled() ) {
+		if ( ! $this->is_enabled() || ! self::available() ) {
 			return 0;
 		}
 
@@ -237,6 +307,10 @@ final class SS_CF7_Entries {
 	public function mark_sent( int $id, array $row ): void {
 		global $wpdb;
 
+		if ( ! self::available() ) {
+			return;
+		}
+
 		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
 				'UPDATE %i SET status = %s, sent_at = %s, last_attempt_at = %s, attempts = attempts + 1, row_data = %s, error = NULL WHERE id = %d',
@@ -258,6 +332,10 @@ final class SS_CF7_Entries {
 	 */
 	public function mark_failed( int $id, string $error ): void {
 		global $wpdb;
+
+		if ( ! self::available() ) {
+			return;
+		}
 
 		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
@@ -281,7 +359,7 @@ final class SS_CF7_Entries {
 		global $wpdb;
 
 		$ids = array_values( array_filter( array_map( 'absint', $ids ) ) );
-		if ( empty( $ids ) ) {
+		if ( empty( $ids ) || ! self::available() ) {
 			return 0;
 		}
 
@@ -302,7 +380,7 @@ final class SS_CF7_Entries {
 		global $wpdb;
 
 		$days = self::options()['retention_days'];
-		if ( $days <= 0 ) {
+		if ( $days <= 0 || ! self::available() ) {
 			return 0;
 		}
 
@@ -329,6 +407,10 @@ final class SS_CF7_Entries {
 	public function get( int $id ): ?array {
 		global $wpdb;
 
+		if ( ! self::available() ) {
+			return null;
+		}
+
 		$row = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', self::table(), $id ),
 			ARRAY_A
@@ -347,6 +429,10 @@ final class SS_CF7_Entries {
 	 */
 	public function retry_candidates( int $max_attempts, int $limit = 100 ): array {
 		global $wpdb;
+
+		if ( ! self::available() ) {
+			return array();
+		}
 
 		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
@@ -401,6 +487,10 @@ final class SS_CF7_Entries {
 	public function count_failed(): int {
 		global $wpdb;
 
+		if ( ! self::available() ) {
+			return 0;
+		}
+
 		return (int) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE status = %s', self::table(), self::STATUS_FAILED )
 		);
@@ -416,6 +506,13 @@ final class SS_CF7_Entries {
 	 */
 	public function query( array $filters, int $page = 1, int $per_page = 20 ): array {
 		global $wpdb;
+
+		if ( ! self::available() ) {
+			return array(
+				'items' => array(),
+				'total' => 0,
+			);
+		}
 
 		[ $form_a, $form_b, $status_a, $status_b, $since, $search_a, $search_b ] = $this->filter_params( $filters );
 
@@ -478,6 +575,10 @@ final class SS_CF7_Entries {
 				self::STATUS_FAILED  => 0,
 				self::STATUS_PENDING => 0,
 			);
+		}
+
+		if ( ! self::available() ) {
+			return $series;
 		}
 
 		$filters['days'] = $days;

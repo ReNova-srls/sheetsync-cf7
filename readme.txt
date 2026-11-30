@@ -4,7 +4,7 @@ Tags: contact form 7, google sheets, spreadsheet, cf7, leads
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.4.3
+Stable tag: 1.4.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -117,6 +117,10 @@ Google Privacy Policy: https://policies.google.com/privacy
 Site owners are responsible for informing visitors (e.g. in their privacy policy) that form data is stored in Google Sheets and, when the archive is enabled, in the WordPress database. When the lead source tracking is enabled, the campaign parameters of the landing page are kept in the visitor's browser (localStorage) and sent with the form; no data is sent to third parties by this feature.
 
 == Changelog ==
+
+= 1.4.4 =
+* Fixed: the database version was saved even when the entries table could not be created. The table is now checked after the installation; on failure an admin notice shows the database error and the installation is retried every hour, while the submissions are still sent to Google Sheets.
+* Fixed: possible fatal error on servers without the mbstring PHP extension.
 
 = 1.4.3 =
 * Fixed: with pipes in "label" or "both" mode, the text typed in a "free_text" option was lost.

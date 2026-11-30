@@ -63,9 +63,10 @@ The functional tests run without WordPress (WordPress, Contact Form 7 and Google
 
 ```bash
 php tests/run.php
+php tests/activation.php
 ```
 
-The `openssl` and `mbstring` extensions are required. On Windows builds of PHP you may need to pass the path of `openssl.cnf` as second argument. GitHub Actions runs the lint and the tests on PHP 8.0–8.4.
+The `openssl` and `mbstring` extensions are required. On Windows builds of PHP you may need to pass the path of `openssl.cnf` as second argument. `tests/activation.php` loads the plugin as WordPress does and runs activation, deactivation and bootstrap with every PHP notice turned into an error, checking that nothing is printed. GitHub Actions runs the lint and both test suites on PHP 8.0–8.5, and builds the zip.
 
 ### Build the plugin zip
 
@@ -73,7 +74,7 @@ The `openssl` and `mbstring` extensions are required. On Windows builds of PHP y
 python bin/build-zip.py
 ```
 
-The zip is written to `dist/` without the development files listed in `.distignore`.
+The zip is written to `dist/` without the development files listed in `.distignore`. The build fails if a translation file (`.po`, `.mo`, `.l10n.php`) would be shipped: translations come from translate.wordpress.org.
 
 ## Privacy
 

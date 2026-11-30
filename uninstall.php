@@ -38,6 +38,8 @@ function ss_cf7_uninstall_site() {
 	delete_option( 'ss_cf7_tracking' );
 	delete_option( 'ss_cf7_format' );
 	delete_option( 'ss_cf7_db_version' );
+	delete_option( 'ss_cf7_install_error' );
+	delete_transient( 'ss_cf7_install_retry' );
 
 	// 2b) Entries archive (local copy of the submissions) and its cron events.
 	$wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->prefix . 'ss_cf7_entries' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange

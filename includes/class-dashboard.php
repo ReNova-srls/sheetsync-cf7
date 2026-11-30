@@ -156,6 +156,11 @@ final class SS_CF7_Dashboard {
 	 * Renders the tab.
 	 */
 	public function render(): void {
+		if ( ! SS_CF7_Entries::available() ) {
+			echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'The dashboard is not available because the database table of the plugin could not be created. See the error message at the top of the page.', 'sheetsync-cf7' ) . '</p></div>';
+			return;
+		}
+
 		$filters = $this->filters( self::query_args() );
 		$options = SS_CF7_Entries::options();
 

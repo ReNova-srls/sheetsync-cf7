@@ -1,7 +1,8 @@
 """Builds dist/sheetsync-cf7-<version>.zip, ready for Plugins > Add New > Upload.
 
 Usage (from the repository root): python bin/build-zip.py
-Files listed in .distignore are left out. The version is read from the plugin header.
+Files listed in .distignore are left out; the build fails if a translation
+file (.po/.mo/.l10n.php) would be shipped. The version is read from the plugin header.
 """
 import fnmatch
 import pathlib
@@ -37,6 +38,13 @@ files = sorted(
     p for p in ROOT.rglob("*")
     if p.is_file() and not is_ignored(p.relative_to(ROOT).as_posix())
 )
+
+# Safety net: WordPress.org provides the translations (translate.wordpress.org),
+# so translation files must never reach the package.
+FORBIDDEN = (".po", ".mo", ".l10n.php")
+shipped = [p.relative_to(ROOT).as_posix() for p in files if p.name.endswith(FORBIDDEN)]
+if shipped:
+    raise SystemExit("Translation files would be shipped, check .distignore: " + ", ".join(shipped))
 
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
     for path in files:

@@ -992,7 +992,7 @@ final class SS_CF7_Handler {
 	 * @param object $tag        CF7 form tag.
 	 * @return mixed Unchanged value.
 	 */
-	public function capture_sent_value( $value, $value_orig, $tag ) {
+	public function capture_sent_value( $value, $value_orig = null, $tag = null ) {
 		if ( is_object( $tag ) && isset( $tag->name ) ) {
 			self::$pipe_values[ (string) $tag->name ] = array(
 				'sent'  => $value_orig,
@@ -1013,7 +1013,7 @@ final class SS_CF7_Handler {
 	 * @param object $tag        CF7 form tag.
 	 * @return mixed Unchanged value.
 	 */
-	public function capture_final_value( $value, $value_orig, $tag ) {
+	public function capture_final_value( $value, $value_orig = null, $tag = null ) {
 		if ( is_object( $tag ) && isset( $tag->name, self::$pipe_values[ (string) $tag->name ] ) ) {
 			self::$pipe_values[ (string) $tag->name ]['final'] = $value;
 		}
@@ -1270,6 +1270,9 @@ final class SS_CF7_Handler {
 	 * @param string $text Text.
 	 */
 	public static function normalize( string $text ): string {
-		return (string) preg_replace( '/\s+/u', ' ', mb_strtolower( trim( $text ) ) );
+		// mb_strtolower() needs the mbstring extension, which WordPress does not polyfill.
+		$text = function_exists( 'mb_strtolower' ) ? mb_strtolower( trim( $text ) ) : strtolower( trim( $text ) );
+
+		return (string) preg_replace( '/\s+/u', ' ', $text );
 	}
 }
