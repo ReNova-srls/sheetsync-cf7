@@ -96,12 +96,14 @@ The stored key is encrypted with your WordPress salts. If they change, the plugi
 
 == Screenshots ==
 
-1. Contact → SheetSync for CF7: quick start guide and connection of the Google Service Account.
-2. The "Google Sheets" tab of a Contact Form 7 form, with the column mapping.
-3. Dashboard: submissions per day, totals and searchable list of the entries.
-4. Entry inspector: submitted data, row written in the sheet and "Send again".
-5. Settings: date format, automatic retry, email alerts and lead source tracking.
-6. Submissions arriving in Google Sheets.
+1. Quick start guide: connect Google Sheets in 4 steps.
+2. The "Google Sheets" tab of a Contact Form 7 form: spreadsheet, extra and lead source columns, pipes, fields not to send and column mapping.
+3. Dashboard: submissions per day, totals, filters and searchable list of the entries.
+4. Entry inspector: submitted data and the row written in the sheet.
+5. Settings: Google Service Account connection and date and time format.
+6. Settings: local archive, automatic retry and email alerts.
+7. Settings: lead source tracking with customizable channel names.
+8. Connected forms: every form sending to Google Sheets, with its spreadsheet and tab.
 
 == External services ==
 
