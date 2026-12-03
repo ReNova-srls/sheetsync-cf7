@@ -76,6 +76,16 @@ python bin/build-zip.py
 
 The zip is written to `dist/` without the development files listed in `.distignore`. The build fails if a translation file (`.po`, `.mo`, `.l10n.php`) would be shipped: translations come from translate.wordpress.org.
 
+### Release to WordPress.org
+
+Releases are deployed by GitHub Actions with the `SVN_USERNAME` and `SVN_PASSWORD` repository secrets.
+
+1. Update the version in the plugin header, `SS_CF7_VERSION` and the `Stable tag` of `readme.txt`, and add the changelog entry.
+2. Commit, tag (`v1.2.3`) and push.
+3. Publish a GitHub release for the tag. The `deploy` workflow checks that the tag matches the version (`python bin/check-version.py v1.2.3`), runs the tests, builds the zip, commits `trunk`, `tags/1.2.3` and the `.wordpress-org` assets to SVN, and attaches the zip to the release.
+
+Changes to `readme.txt` or `.wordpress-org/` pushed to `main` (e.g. a new "Tested up to" or new screenshots) are deployed by the `assets` workflow without a release, only once the current `Stable tag` is published.
+
 ## Privacy
 
 The plugin talks only to `oauth2.googleapis.com` and `sheets.googleapis.com`, directly from your server, and only after an administrator has configured a key and enabled a form. When the lead source tracking is enabled, campaign parameters are kept in the visitor's browser (localStorage) and sent with the form. Site owners must describe these processings in their privacy policy.
